@@ -1,0 +1,7 @@
+/target
+/.tools
+/reports/bench/*.json
+/apps/studio/node_modules
+/apps/studio/dist
+/apps/studio/.studio-test
+/target/wasm-bindgen

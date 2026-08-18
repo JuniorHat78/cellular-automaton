@@ -1,0 +1,2 @@
+[alias]
+viewer = "run -p xtask -- viewer"

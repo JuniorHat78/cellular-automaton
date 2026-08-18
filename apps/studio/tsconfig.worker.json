@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "WebWorker"],
+    "types": []
+  },
+  "include": [
+    "src/engine/worker.ts",
+    "src/engine/jump-worker.ts",
+    "src/engine/protocol.ts",
+    "src/engine/timeline.ts",
+    "src/wasm/life_wasm.d.ts"
+  ]
+}

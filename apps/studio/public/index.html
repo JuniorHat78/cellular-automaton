@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#090c0d" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      name="description"
+      content="A private, offline Conway's Life studio powered by Rust and WebAssembly."
+    />
+    <title>Life Studio</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#world">Skip to simulation canvas</a>
+
+    <main class="studio panel-collapsed" aria-label="Conway's Life Studio">
+      <header class="topbar">
+        <div class="identity-cluster">
+          <h1 class="brand" aria-label="Life Studio">
+            <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+            <span><strong>Life</strong><small>Studio</small></span>
+          </h1>
+          <span class="topbar-divider" aria-hidden="true"></span>
+          <button id="new-world" class="action primary" type="button">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" /></svg>
+            <span>New</span>
+          </button>
+          <button id="restart" class="action" type="button" title="Restart from this world's beginning">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M5 7V3m0 0h4M5 3l2.3 2.3A6 6 0 1 1 4 10" /></svg>
+            <span>Restart</span>
+          </button>
+        </div>
+
+        <div class="transport" role="group" aria-label="Simulation transport">
+          <button id="play" class="transport-button play-button" type="button" aria-label="Play simulation" title="Play or pause (Space)">
+            <svg class="play-icon" aria-hidden="true" viewBox="0 0 20 20"><path d="m7 5 8 5-8 5Z" /></svg>
+            <svg class="pause-icon" aria-hidden="true" viewBox="0 0 20 20"><path d="M7 5v10M13 5v10" /></svg>
+          </button>
+          <button id="step" class="transport-button" type="button" aria-label="Advance one generation" title="Step one generation (.)">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m6 5 7 5-7 5ZM14 5v10" /></svg>
+          </button>
+          <span class="transport-divider" aria-hidden="true"></span>
+          <label class="generation-control">
+            <span>Generation</span>
+            <input id="generation" inputmode="numeric" value="0" aria-label="Jump to generation" />
+          </label>
+          <label class="speed-control">
+            <span class="sr-only">Playback speed</span>
+            <select id="speed" aria-label="Playback speed">
+              <option value="1">1×</option>
+              <option value="4">4×</option>
+              <option value="8">8×</option>
+              <option value="12" selected>12×</option>
+              <option value="30">30×</option>
+              <option value="60">60×</option>
+              <option value="120">120×</option>
+              <option value="240">240×</option>
+              <option value="max">Max</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="status-cluster">
+          <div class="world-identity" title="Current world">
+            <small>World</small>
+            <strong id="world-name">Life sampler</strong>
+          </div>
+          <div class="readouts" aria-label="Simulation readouts">
+            <span><small>Population</small><strong id="population">0</strong></span>
+            <span><small>Speed</small><strong id="achieved-rate">0 gen/s</strong></span>
+          </div>
+          <button id="renderer-status" class="renderer-chip" type="button" title="Renderer status">
+            <i aria-hidden="true"></i><span>Starting…</span>
+          </button>
+          <button id="open-settings" class="icon-button" type="button" aria-label="Open workspace settings" title="Workspace settings">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 5h12M7 10h9M4 15h12M7 3v4M13 8v4M8 13v4" /></svg>
+          </button>
+        </div>
+      </header>
+
+      <nav class="tools" aria-label="Canvas tools">
+        <button class="tool active" data-tool="pencil" type="button" aria-label="Draw cells" title="Draw cells (P)">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 19 3.5-.8L19 7.7 16.3 5 5.8 15.5 5 19Z" /><path d="m14.8 6.5 2.7 2.7" /></svg><span>Draw</span>
+        </button>
+        <button class="tool" data-tool="eraser" type="button" aria-label="Erase cells" title="Erase cells (E)">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m7 17-2-2 8.8-9 4.2 4.2-6.7 6.8H7Z" /><path d="m11 9 4 4M7 17h11" /></svg><span>Erase</span>
+        </button>
+        <button class="tool" data-tool="select" type="button" aria-label="Select cells" title="Select cells (S)">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4" /></svg><span>Select</span>
+        </button>
+        <button class="tool" data-tool="stamp" type="button" aria-label="Stamp a pattern" title="Stamp a pattern (T)">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 16h8M7 19h10M9 16v-3c0-1.4 1-2 1-4.2V6h4v2.8c0 2.2 1 2.8 1 4.2v3" /></svg><span>Stamp</span>
+        </button>
+        <button class="tool" data-tool="random" type="button" aria-label="Random fill" title="Random fill (R)">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6h.01M12 6h.01M18 6h.01M6 12h.01M12 12h.01M18 12h.01M6 18h.01M12 18h.01M18 18h.01" /></svg><span>Fill</span>
+        </button>
+        <span class="tool-spacer"></span>
+        <button id="frame-world" class="tool" type="button" aria-label="Frame living cells" title="Frame living cells (F)">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4M9 9h6v6H9z" /></svg><span>Frame</span>
+        </button>
+      </nav>
+
+      <section id="world" class="world" aria-label="Infinite cellular automaton canvas" tabindex="0">
+        <canvas id="canvas"></canvas>
+        <div id="brush-halo" class="brush-halo" hidden></div>
+        <div id="selection" class="selection-box" hidden><span class="selection-label"></span></div>
+
+        <div id="empty-state" class="empty-state" hidden>
+          <span class="empty-glyph" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <h2>Nothing lives here yet</h2>
+          <p>Choose a starting pattern, or draw directly on the canvas.</p>
+          <div class="empty-actions">
+            <button id="empty-choose" class="empty-action primary" type="button">Choose a pattern</button>
+            <button id="empty-draw" class="empty-action" type="button">Start drawing</button>
+          </div>
+        </div>
+
+        <div class="canvas-hint" id="first-run-hint">
+          <span><kbd>Space</kbd> play</span><span><kbd>Wheel</kbd> zoom</span><span><kbd>Middle drag</kbd> pan</span>
+        </div>
+        <div class="coordinates" id="coordinates">0, 0</div>
+      </section>
+
+      <aside id="inspector" class="inspector" aria-label="Workspace settings">
+        <header class="inspector-header">
+          <div><small>Workspace</small><strong id="inspector-title">Settings</strong></div>
+          <button id="toggle-inspector" class="icon-button" type="button" aria-label="Close workspace settings">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m6 6 8 8M14 6l-8 8" /></svg>
+          </button>
+        </header>
+
+        <section class="inspector-section" id="stamp-options" hidden>
+          <div class="section-title"><div><h2>Stamp pattern</h2><p>Pick one, then place it on the canvas.</p></div><span id="pattern-name">Glider</span></div>
+          <div id="patterns" class="pattern-grid"></div>
+          <button id="import-stamp" class="panel-action" type="button">Import RLE as a stamp</button>
+        </section>
+
+        <section class="inspector-section" id="random-options" hidden>
+          <div class="section-title"><div><h2>Random fill</h2><p>Fill the selection or visible area.</p></div></div>
+          <label class="field"><span>Density</span><output id="density-output">28%</output><input id="density" type="range" min="1" max="99" value="28" /></label>
+          <label class="field"><span>Seed</span><input id="random-seed" type="text" inputmode="numeric" value="42" /></label>
+          <button id="apply-random" class="panel-action primary" type="button">Apply random fill</button>
+        </section>
+
+        <section class="inspector-section">
+          <div class="section-title"><div><h2>Appearance</h2><p>Visual signals stay tied to simulation state.</p></div></div>
+          <div class="toggle-grid">
+            <label><input id="visual-grid" type="checkbox" checked /><span>Grid</span></label>
+            <label><input id="visual-glow" type="checkbox" checked /><span>Cell glow</span></label>
+            <label><input id="visual-births" type="checkbox" checked /><span>Birth flash</span></label>
+            <label><input id="visual-trails" type="checkbox" checked /><span>Death trail</span></label>
+          </div>
+        </section>
+
+        <section class="inspector-section">
+          <div class="section-title"><div><h2>Document</h2><p id="save-state">Local autosave</p></div></div>
+          <div class="document-actions">
+            <button id="open-rle" class="panel-action" type="button">Open RLE as new world</button>
+            <button id="export-rle" class="panel-action" type="button">Export current world</button>
+            <button id="set-seed" class="panel-action" type="button">Make current state the restart point</button>
+            <button id="clear" class="panel-action danger" type="button">Clear cells</button>
+          </div>
+          <label class="field memory-field"><span>History budget</span><select id="history-budget"><option value="32">32 MiB</option><option value="64">64 MiB</option><option value="128" selected>128 MiB</option><option value="256">256 MiB</option><option value="512">512 MiB</option></select></label>
+        </section>
+
+        <footer class="privacy-note"><span>Local only</span><span>No telemetry</span></footer>
+      </aside>
+
+      <footer class="timeline">
+        <div class="timeline-meta">
+          <span><strong id="timeline-generation">Generation 0</strong><small id="timeline-range">Current state</small></span>
+          <span class="memory-meter" aria-hidden="true"><i id="memory-fill"></i></span>
+          <span id="memory-label">0 / 128 MiB</span>
+        </div>
+        <input id="timeline" type="range" min="0" max="0" value="0" aria-label="Timeline position" />
+      </footer>
+    </main>
+
+    <dialog id="new-world-dialog" class="world-dialog" aria-labelledby="new-world-title">
+      <div class="world-dialog-shell">
+        <header>
+          <div><small>Fresh start</small><h2 id="new-world-title">Choose a new world</h2><p>This replaces the canvas, resets generation to zero, and becomes the new restart point.</p></div>
+          <button id="close-new-world" class="icon-button" type="button" aria-label="Close new world chooser">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="m6 6 8 8M14 6l-8 8" /></svg>
+          </button>
+        </header>
+        <div id="world-patterns" class="world-patterns"></div>
+        <footer>
+          <button id="import-new-world" class="action" type="button">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 3v10m0 0 4-4m-4 4L6 9M4 16h12" /></svg>
+            Import an RLE file
+          </button>
+          <span>Conway's Life · B3/S23</span>
+        </footer>
+      </div>
+    </dialog>
+
+    <div id="jump-overlay" class="jump-overlay" hidden role="status">
+      <div class="jump-card"><i></i><div><strong>Computing generation</strong><span id="jump-label">Hashlife is folding space and time…</span></div><button id="cancel-jump" class="quiet-button" type="button">Cancel</button></div>
+    </div>
+    <div id="toasts" class="toast-region" aria-live="polite" aria-atomic="false"></div>
+    <div id="announcer" class="sr-only" aria-live="polite"></div>
+    <input id="file-input" type="file" accept=".rle,text/plain" hidden />
+    <input id="stamp-file-input" type="file" accept=".rle,text/plain" hidden />
+    <script type="module" src="/js/main.js"></script>
+  </body>
+</html>

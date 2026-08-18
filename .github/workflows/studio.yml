@@ -1,0 +1,163 @@
+name: Studio browser and portable build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/studio.yml"
+      - "apps/studio/**"
+      - "crates/life-core/**"
+      - "crates/life-wasm/**"
+      - "crates/life-studio-host/**"
+      - "xtask/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+  pull_request:
+    paths:
+      - ".github/workflows/studio.yml"
+      - "apps/studio/**"
+      - "crates/life-core/**"
+      - "crates/life-wasm/**"
+      - "crates/life-studio-host/**"
+      - "xtask/**"
+  workflow_dispatch:
+    inputs:
+      update_snapshots:
+        description: Regenerate deterministic Canvas screenshot baselines
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    name: Firefox interaction, visual, and accessibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      GH_TOKEN: ${{ github.token }}
+      UPDATE_SNAPSHOTS: ${{ inputs.update_snapshots || false }}
+    steps:
+      - name: Check out the exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+
+      - name: Install pinned dependencies and Firefox
+        working-directory: apps/studio
+        run: |
+          npm ci
+          npx playwright install --with-deps firefox
+
+      - name: Build the browser studio
+        run: cargo run --locked -p xtask -- build-studio
+
+      - name: Run Firefox browser suite
+        working-directory: apps/studio
+        shell: bash
+        run: |
+          if [[ "$UPDATE_SNAPSHOTS" == "true" ]] || ! find tests/browser/__screenshots__ -type f -name '*.png' -print -quit 2>/dev/null | grep -q .; then
+            npm run test:browser:update
+          else
+            npm run test:browser
+          fi
+
+      - name: Upload browser evidence and snapshot candidates
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: studio-browser-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            apps/studio/playwright-report
+            apps/studio/test-results
+            apps/studio/tests/browser/__screenshots__
+          if-no-files-found: warn
+          retention-days: 30
+          compression-level: 9
+
+  portable-windows:
+    name: Portable Windows executable
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+
+      - name: Install pinned studio dependencies
+        working-directory: apps/studio
+        run: npm ci
+
+      - name: Build browser assets
+        run: cargo run --locked -p xtask -- build-studio
+
+      - name: Build embedded release host
+        shell: pwsh
+        run: |
+          $env:LIFE_STUDIO_DIST = (Resolve-Path apps/studio/dist).Path
+          cargo build --locked -p life-studio-host --release
+
+      - name: Assemble portable package and evidence
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item target/release/life-studio-host.exe package/Life-Studio.exe
+          @"
+          Life Studio — private portable build
+          Revision: $env:GITHUB_SHA
+          Run: double-click Life-Studio.exe
+
+          The executable serves its embedded app only on 127.0.0.1, opens Firefox
+          (or the default browser), works offline, and exits after the browser stops
+          sending its local heartbeat. Windows may warn because this private build
+          is intentionally unsigned.
+          "@ | Set-Content package/README.txt -Encoding utf8
+          cargo metadata --locked --format-version 1 | Set-Content package/cargo-metadata.json -Encoding utf8
+          npm --prefix apps/studio ls --all --json | Set-Content package/npm-dependencies.json -Encoding utf8
+          @{
+            repository = $env:GITHUB_REPOSITORY
+            revision = $env:GITHUB_SHA
+            run_id = $env:GITHUB_RUN_ID
+            run_attempt = $env:GITHUB_RUN_ATTEMPT
+            runner_os = $env:RUNNER_OS
+            built_at_utc = (Get-Date).ToUniversalTime().ToString('o')
+          } | ConvertTo-Json | Set-Content package/build-info.json -Encoding utf8
+          $hash = (Get-FileHash package/Life-Studio.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Life-Studio.exe" | Set-Content package/SHA256SUMS.txt -Encoding ascii
+          Compress-Archive -Path package/* -DestinationPath Life-Studio-windows-x86_64.zip
+
+      - name: Upload the private portable application
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Life-Studio-windows-x86_64-${{ github.sha }}
+          path: Life-Studio-windows-x86_64.zip
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0

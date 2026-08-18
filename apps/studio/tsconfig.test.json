@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2022"],
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": ".studio-test"
+  },
+  "include": [
+    "src/engine/protocol.ts",
+    "src/engine/timeline.ts",
+    "src/render/camera.ts",
+    "tests/*.test.ts"
+  ]
+}

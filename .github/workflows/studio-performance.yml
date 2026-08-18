@@ -1,0 +1,60 @@
+name: Studio remote performance
+
+on:
+  schedule:
+    - cron: "23 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-performance-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  million-cells:
+    name: Million-cell browser scenario
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+
+      - name: Install pinned dependencies and Firefox
+        working-directory: apps/studio
+        run: |
+          npm ci
+          npx playwright install --with-deps firefox
+
+      - name: Build the browser studio
+        run: cargo run --locked -p xtask -- build-studio
+
+      - name: Exercise the million-cell world
+        working-directory: apps/studio
+        run: npm run test:performance
+
+      - name: Upload remote performance traces
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: studio-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            apps/studio/playwright-report
+            apps/studio/test-results
+          if-no-files-found: warn
+          retention-days: 30
+          compression-level: 9

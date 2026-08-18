@@ -1,0 +1,17 @@
+source=github-actions
+repository=JuniorHat78/cellular-automaton
+commit=eaa7299a7ed8e73a5fec91f27ba93b48e51ea61c
+workflow=Remote benchmarks
+run_id=32092795879
+run_attempt=1
+run_url=https://github.com/JuniorHat78/cellular-automaton/actions/runs/32092795879
+job_id=95578203995
+job_url=https://github.com/JuniorHat78/cellular-automaton/actions/runs/32092795879/job/95578203995
+artifact_id=9308903049
+artifact_name=remote-benchmarks-32092795879-1
+artifact_digest=sha256:1b404fd9c2e5b6eaeedc165907db6a741dc6598f65d77876c14fb6f6472f5d77
+artifact_expires_at=2026-09-17T02:42:40Z
+latest.json.sha256=E8D5A846DEA2A768ABE1EFE1B8B0E800693FC27B450FEEF01DAEA92F915D9A4B
+huge-jumps-cold.json.sha256=3A2EEFBD2C33E30E2B092BB9D47B74C5ACC14C347B6F28C1D28715F13DA18112
+huge-jumps-warm.json.sha256=DA5E1DB46C20F66AD2A81F11494DCFAAF314B0163AFBE4D8DAFE7EF18149470F
+runner-metadata.txt.sha256=08313CE392E037A2372E66574F55573074D3C4EC0B55F5599BEF0EC3DB9A0015

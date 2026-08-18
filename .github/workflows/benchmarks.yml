@@ -1,0 +1,213 @@
+name: Remote benchmarks
+
+on:
+  workflow_dispatch:
+    inputs:
+      routine_repeats:
+        description: Timed samples for each routine engine/workload pair
+        required: true
+        default: "15"
+        type: choice
+        options:
+          - "7"
+          - "15"
+          - "31"
+      huge_repeats:
+        description: Timed samples for each huge-jump workload
+        required: true
+        default: "31"
+        type: choice
+        options:
+          - "15"
+          - "31"
+          - "63"
+      warmups:
+        description: Untimed warm-cache runs
+        required: true
+        default: "5"
+        type: choice
+        options:
+          - "1"
+          - "3"
+          - "5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: remote-benchmarks-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    name: Release benchmark suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: "1"
+      ROUTINE_REPEATS: ${{ inputs.routine_repeats }}
+      HUGE_REPEATS: ${{ inputs.huge_repeats }}
+      WARMUPS: ${{ inputs.warmups }}
+
+    steps:
+      - name: Check out the exact revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Capture runner metadata
+        shell: bash
+        run: |
+          mkdir -p reports/bench
+          {
+            echo "github_repository=$GITHUB_REPOSITORY"
+            echo "github_sha=$GITHUB_SHA"
+            echo "github_run_id=$GITHUB_RUN_ID"
+            echo "github_run_attempt=$GITHUB_RUN_ATTEMPT"
+            echo "runner_os=$RUNNER_OS"
+            echo "runner_arch=$RUNNER_ARCH"
+            echo "image_os=$ImageOS"
+            echo "image_version=$ImageVersion"
+            echo "kernel=$(uname -a)"
+            echo "cpu_model=$(awk -F: '/model name/ { sub(/^[[:space:]]+/, "", $2); print $2; exit }' /proc/cpuinfo)"
+            echo "logical_cpus=$(nproc)"
+            echo "rustc=$(rustc --version --verbose | tr '\n' ';')"
+            echo "cargo=$(cargo --version)"
+          } > reports/bench/runner-metadata.txt
+          cat reports/bench/runner-metadata.txt
+
+      - name: Verify optimized build
+        run: cargo test --workspace --release --locked
+
+      - name: Build benchmark binary before timing
+        run: cargo build --workspace --release --locked
+
+      - name: Benchmark routine matrix with cold caches
+        run: >-
+          cargo run --release --locked -q -p life-cli --
+          bench all
+          --repeat "$ROUTINE_REPEATS"
+          --cache cold
+          --process-memory
+          --json
+          --output reports/bench/latest.json
+
+      - name: Benchmark huge jumps with cold caches
+        run: >-
+          cargo run --release --locked -q -p life-cli --
+          bench huge
+          --repeat "$HUGE_REPEATS"
+          --cache cold
+          --process-memory
+          --json
+          --output reports/bench/huge-jumps-cold.json
+
+      - name: Benchmark huge jumps with retained caches
+        run: >-
+          cargo run --release --locked -q -p life-cli --
+          bench huge
+          --repeat "$HUGE_REPEATS"
+          --warmup "$WARMUPS"
+          --cache warm
+          --process-memory
+          --json
+          --output reports/bench/huge-jumps-warm.json
+
+      - name: Validate reports and write job summary
+        shell: python
+        run: |
+          import json
+          import math
+          import os
+          from pathlib import Path
+
+          specs = (
+              ("reports/bench/latest.json", 36, int(os.environ["ROUTINE_REPEATS"]), "cold"),
+              ("reports/bench/huge-jumps-cold.json", 7, int(os.environ["HUGE_REPEATS"]), "cold"),
+              ("reports/bench/huge-jumps-warm.json", 7, int(os.environ["HUGE_REPEATS"]), "warm"),
+          )
+          reports = {}
+          for path_text, expected_rows, expected_repeats, expected_cache in specs:
+              path = Path(path_text)
+              report = json.loads(path.read_text(encoding="utf-8"))
+              assert report["schema_version"] == 2, path
+              assert report["metadata"]["build_profile"] == "release", path
+              assert report["metadata"]["git_revision"] == os.environ["GITHUB_SHA"][:12], path
+              assert report["config"]["repeats"] == expected_repeats, path
+              assert report["config"]["cache_mode"] == expected_cache, path
+              assert report["config"]["sample_process_memory"] is True, path
+              assert len(report["results"]) == expected_rows, path
+              for row in report["results"]:
+                  values = row["timing_ms"]["values"]
+                  assert len(values) == expected_repeats, (path, row["workload"])
+                  assert all(math.isfinite(value) and value >= 0 for value in values)
+                  assert row["process_memory"] is not None, (path, row["workload"])
+                  if row["engine"] == "hashlife":
+                      assert int(row["metrics"]["fallback_generations"]) == 0, (
+                          path,
+                          row["workload"],
+                      )
+              reports[path.name] = report
+
+          for name in ("huge-jumps-cold.json", "huge-jumps-warm.json"):
+              assert all(row["engine"] == "hashlife" for row in reports[name]["results"])
+
+          glider = next(
+              row
+              for row in reports["huge-jumps-cold.json"]["results"]
+              if row["workload"] == "glider-jump-2p40"
+          )
+          assert glider["generations"] == 1 << 40
+          assert glider["population"] == 5
+          assert glider["bounding_box"]["min_x"] == 1 << 38
+          assert glider["bounding_box"]["min_y"] == 1 << 38
+
+          block = next(
+              row
+              for row in reports["huge-jumps-cold.json"]["results"]
+              if row["workload"] == "block-jump-2p50"
+          )
+          assert block["generations"] == 1 << 50
+          assert block["population"] == 4
+          assert block["bounding_box"] == {
+              "min_x": 0,
+              "max_x": 1,
+              "min_y": 0,
+              "max_y": 1,
+          }
+
+          summary_path = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          cold = reports["huge-jumps-cold.json"]["results"]
+          warm_by_name = {
+              row["workload"]: row
+              for row in reports["huge-jumps-warm.json"]["results"]
+          }
+          with summary_path.open("a", encoding="utf-8") as output:
+              output.write("## Remote benchmark results\n\n")
+              output.write(
+                  "| Workload | Generations | Population | Cold median ms | Warm median ms |\n"
+              )
+              output.write("|---|---:|---:|---:|---:|\n")
+              for row in cold:
+                  warm = warm_by_name[row["workload"]]
+                  output.write(
+                      f"| {row['workload']} | {row['generations']} | "
+                      f"{row['population']} | {row['timing_ms']['median']:.6f} | "
+                      f"{warm['timing_ms']['median']:.6f} |\n"
+                  )
+
+      - name: Upload validated benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: remote-benchmarks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            reports/bench/latest.json
+            reports/bench/huge-jumps-cold.json
+            reports/bench/huge-jumps-warm.json
+            reports/bench/runner-metadata.txt
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 9

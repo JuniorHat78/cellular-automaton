@@ -1,0 +1,96 @@
+name: Code quality
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: code-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust correctness
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - name: Check out the exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust quality components
+        run: rustup component add rustfmt clippy
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint every target
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test the workspace
+        run: cargo test --workspace --locked
+
+  studio:
+    name: WASM and TypeScript correctness
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/studio/package-lock.json
+
+      - name: Install pinned studio tooling
+        working-directory: apps/studio
+        run: npm ci
+
+      - name: Type-check browser and worker boundaries
+        working-directory: apps/studio
+        run: npm run typecheck
+
+      - name: Test camera and timeline logic
+        working-directory: apps/studio
+        run: npm test
+
+      - name: Build the production WASM studio
+        run: cargo run --locked -p xtask -- build-studio
+
+      - name: Enforce browser payload budget
+        shell: python
+        run: |
+          from pathlib import Path
+          import gzip
+
+          files = [path for path in Path("apps/studio/dist").rglob("*") if path.is_file()]
+          raw = sum(path.stat().st_size for path in files)
+          compressed = sum(len(gzip.compress(path.read_bytes(), compresslevel=9)) for path in files)
+          print(f"files={len(files)} raw_bytes={raw} gzip_bytes={compressed}")
+          assert compressed <= 1_048_576, f"studio payload exceeded 1 MiB gzip budget: {compressed}"
+
+      - name: Upload compiled static evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: studio-static-${{ github.run_id }}-${{ github.run_attempt }}
+          path: apps/studio/dist
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 9

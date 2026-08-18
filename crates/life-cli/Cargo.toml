@@ -1,0 +1,8 @@
+[package]
+name = "life-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+life-core = { path = "../life-core" }
